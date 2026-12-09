@@ -53,7 +53,12 @@ def test(dataloader, model, loss_fn, data_name, device):
             X,y = X.to(device),y.to(device)
             pred = model(X)
             test_loss += loss_fn(pred, y).item()
-
+            correct += (pred.argmax(1) == y).type(torch.float).sum().item()
+    test_loss /= num_batches
+    correct /= size
+    print(f"{data_name} Error: \n Accuracy: {(100*correct):>0.1f}%, ",
+          f"Ave loss: {test_loss:>8f}\n")
+    return test_loss
 
 def main():
     device = (torch.accelerator.current_accelerator().type
@@ -65,6 +70,34 @@ def main():
     
     total = sum(p.numel() for p in model.parameters() if p.requires_grad)
     print("Trainable parameters:", total)
+    
+    data_transform = v2.Compose([
+        v2.ToImage(),
+        v2.ToDtype(torch.float32, scale=True)
+    ])
+    
+    training_data = datasets.MNIST(root="data", train=True,
+                                   download=True, transform=data_transform)
+    testing_data = datasets.MNIST(root="data", train=False,
+                                    download=True, transform=data_transform)
+        
+    batch_size = 64
+    train_ds = DataLoader(training_data, batch_size=batch_size, shuffle=True)
+    test_ds = DataLoader(testing_data, batch_size=batch_size)
+        
+    loss_fn = torch.nn.CrossEntropyLoss()
+    optimizer = torch.optim.Adam(model.parameters(), lr=1e-3)
+    
+    epochs = 5
+    for epoch in range(epochs):
+        print("** EPOCH", (epoch+1))
+        train(train_ds, model, loss_fn, optimizer, device)
+        train_loss = test(train_ds, model, loss_fn, "TRAIN", device)
+        test_loss = test(test_ds, model, loss_fn, "TEST", device)
+        
+    torch.save(model.state_dict(), "mnist_mlp.pth")
+        
+    print("Done!")
     
 if __name__ == "__main__":
     main()
